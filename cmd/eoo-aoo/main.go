@@ -268,6 +268,7 @@ func calculate(command string, args []string) error {
 	c := newCommon(command)
 	gpkg := c.fs.String("gpkg", "", "new GeoPackage output (calc only)")
 	geojsonDir := c.fs.String("geojson-dir", "", "new directory with three WGS84 GeoJSON layers (calc only)")
+	geojsonMode := c.fs.String("geojson-mode", string(geo.GeoJSONAdaptive), "GeoJSON and HTML display edges: adaptive, detailed, standard or lightweight (calc only)")
 	html := c.fs.String("html", "", "new interactive MapLibre HTML map (calc only)")
 	protocolIn := c.fs.String("protocol", "", "reproduce a frozen analysis protocol JSON (fixed grid; calc only)")
 	protocolOut := c.fs.String("protocol-out", "", "write the frozen analysis protocol of this run (calc only)")
@@ -275,6 +276,19 @@ func calculate(command string, args []string) error {
 	details := c.fs.Bool("details", false, "include occupied cells and full record provenance in JSON")
 	if ok, e := c.parse(args); !ok {
 		return e
+	}
+	mode := geo.GeoJSONMode(*geojsonMode)
+	if err := mode.Validate(); err != nil {
+		return err
+	}
+	var explicitMode bool
+	c.fs.Visit(func(f *flag.Flag) {
+		if f.Name == "geojson-mode" {
+			explicitMode = true
+		}
+	})
+	if explicitMode && (command != "calc" || (*geojsonDir == "" && *html == "")) {
+		return fmt.Errorf("--geojson-mode requires calc with --geojson-dir or --html")
 	}
 	if *workers < 1 || *workers > 32 {
 		return fmt.Errorf("workers must be 1..32")
@@ -368,7 +382,7 @@ func calculate(command string, args []string) error {
 			displayDir = filepath.Join(tempRoot, "display")
 		}
 		if displayDir != "" {
-			if e = geo.ExportGeoJSON(path, displayDir); e != nil {
+			if e = geo.ExportGeoJSONWithMode(path, displayDir, mode); e != nil {
 				return e
 			}
 		}

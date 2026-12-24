@@ -1,4 +1,4 @@
-# Methodology and limitations — 0.2.0
+# Methodology and limitations — 0.3.0
 
 ## Primary references
 
@@ -87,7 +87,9 @@ Three hashes separate three questions. `input_sha256` covers the ordered records
 
 The GeoPackage contains exact geometries in the analysis plane: unique occurrences, occupied AOO cells and EOO hull, with the analysis CRS attached to each layer. Detailed JSON is the complete record-provenance source; the GPKG retains provenance indices and counts. When no valid hull exists, the EOO layer exists but is empty.
 
-GeoJSON is a display representation. GDAL segmentizes projected edges every 250 m, transforms them to WGS84 and writes RFC 7946 output, including antimeridian cutting. Nine decimal places are serialization precision, not an accuracy claim. Cells very near a pole and polygons enclosing a pole require inspection in the consuming GIS; prefer the GeoPackage for authoritative geometry. Do not recalculate authoritative metrics from map pixels or display GeoJSON.
+GeoJSON and the embedded HTML layers are display representations. The default `adaptive` mode works on in-memory copies of the AOO cells and EOO hull. It retains the original ring vertices and bisects projected edges longer than 50 km before testing curvature. For each candidate segment it interpolates the WGS84 endpoints at 25%, 50% and 75%, transforms those samples back to the analysis plane and compares them with the corresponding positions on the original straight segment. A deviation above 1 m at any sample or a longitude jump above 180° triggers another bisection. Subdivision stops at 250 m or less even at projection seams. The 1 m target applies to samples and gives no global error bound, especially near poles and seams.
+
+The fixed modes use GDAL segmentization with maximum projected lengths of 250 m (`detailed`, previous behavior), 5 km (`standard`) or 10 km (`lightweight`). These modes impose no deviation target. In every mode GDAL transforms the final geometry to WGS84 and writes RFC 7946 output, including antimeridian cutting. Nine decimal places are serialization precision, not an accuracy claim. Cells very near a pole and polygons enclosing a pole require inspection in the consuming GIS; prefer the GeoPackage for authoritative geometry. Do not recalculate authoritative metrics from map pixels or display GeoJSON.
 
 The MapLibre HTML embeds these WGS84 display GeoJSON layers in a single document. The interactive map is not the authoritative source of area values; authoritative metrics remain the JSON report and the analysis-plane geometries. MapLibre GL JS and the demonstration basemap are loaded from the network when the HTML is opened.
 

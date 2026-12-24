@@ -1,6 +1,6 @@
 # go-iucn-eoo-aoo
 
-**Version 0.2.0 — an auditable Go library, CLI and local API for IUCN-oriented EOO/AOO calculations with GDAL/PROJ.**
+**Version 0.3.0 — an auditable Go library, CLI and local API for IUCN-oriented EOO/AOO calculations with GDAL/PROJ.**
 
 The core transforms coordinates with [`airbusgeo/godal` v0.0.18](https://github.com/airbusgeo/godal/tree/v0.0.18), computes metrics in equal-area projected coordinate systems, and records projection, grid, GDAL/PROJ versions and input provenance in every result. It never measures area in Web Mercator and never approximates kilometres with a fixed degrees conversion.
 
@@ -26,7 +26,7 @@ The executable is `eoo-aoo`.
 Add the versioned module to your Go project:
 
 ```bash
-go get github.com/lsbjordao/go-iucn-eoo-aoo@v0.2.0
+go get github.com/lsbjordao/go-iucn-eoo-aoo@v0.3.0
 ```
 
 Import the public package as `eooaoo`. API documentation and runnable examples
@@ -273,7 +273,7 @@ An abridged result has this shape; numeric values below are illustrative:
 ```json
 {
   "schema_version": "1",
-  "software_version": "0.2.0",
+  "software_version": "0.3.0",
   "gdal_version": "...",
   "proj_version": "...",
   "taxon": "Mimosa demonstrativa",
@@ -436,6 +436,25 @@ eoo-aoo calc --in occurrences.csv --out result.json \
 | HTML | `--html result.html` | Interactive MapLibre report with embedded display GeoJSON and calculation metadata |
 
 The GeoPackage is preferred for authoritative GIS geometry. Exported GeoJSON and the HTML map are display products; do not recalculate authoritative areas from their rendered geometries or pixels.
+
+#### GeoJSON and HTML edge detail
+
+The default `adaptive` mode adds vertices where reprojection bends a polygon edge. For example, a 2 km AOO cell away from a projection seam often needs only its four corners and the closing position. Select a mode with `--geojson-mode` when exporting GeoJSON, HTML or both.
+
+| Mode | How projected edges are divided |
+|---|---|
+| `adaptive` (default) | Target 1 m sampled deviation, with safeguards for long edges and projection seams |
+| `detailed` | Fixed maximum of 250 m, matching the previous exporter |
+| `standard` | Fixed maximum of 5 km |
+| `lightweight` | Fixed maximum of 10 km |
+
+To reproduce the previous display detail, use a new output directory.
+
+```sh
+eoo-aoo calc --in examples/brazil.csv --geojson-dir maps-detailed --geojson-mode detailed
+```
+
+In Go, `ExportGeoJSON` uses the adaptive default. Use `ExportGeoJSONWithMode(gpkg, dir, GeoJSONDetailed)` for the previous behavior. The mode leaves JSON metrics, provenance, protocol hashes and the source GeoPackage unchanged. See [export methodology](docs/METHODOLOGY.md#comparability-and-export) for limits of the sampled target.
 
 ### `compare` output
 

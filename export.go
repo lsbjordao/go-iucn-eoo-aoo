@@ -2,10 +2,11 @@ package eooaoo
 
 import (
 	"fmt"
-	"github.com/airbusgeo/godal"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/airbusgeo/godal"
 )
 
 var registerDrivers sync.Once
@@ -98,12 +99,52 @@ func addFeature(layer godal.Layer, sr *godal.SpatialRef, wkt string, values map[
 	return layer.CreateFeature(f)
 }
 
-// ExportGeoJSON uses GDAL RFC7946 conversion (including antimeridian splitting).
-// Splitting requires GDAL 3.8 or newer; earlier versions emit a single ring that
-// spans the antimeridian instead of a MultiPolygon.
-// Segmentization at 250 m is for display; authoritative areas are in the report
-// and GeoPackage, never recomputed from the densified WGS84 display geometries.
+// GeoJSONMode controls display geometry only, independently of the analysis protocol.
+type GeoJSONMode string
+
+const (
+	GeoJSONAdaptive    GeoJSONMode = "adaptive"
+	GeoJSONDetailed    GeoJSONMode = "detailed"
+	GeoJSONStandard    GeoJSONMode = "standard"
+	GeoJSONLightweight GeoJSONMode = "lightweight"
+)
+
+// segmentLength returns GDAL's fixed segment length in metres, or an empty
+// string when the adaptive exporter handles the subdivision.
+func (mode GeoJSONMode) segmentLength() (string, error) {
+	switch mode {
+	case GeoJSONAdaptive:
+		return "", nil
+	case GeoJSONDetailed:
+		return "250", nil
+	case GeoJSONStandard:
+		return "5000", nil
+	case GeoJSONLightweight:
+		return "10000", nil
+	default:
+		return "", fmt.Errorf("unknown GeoJSON mode %q (use adaptive, detailed, standard or lightweight)", mode)
+	}
+}
+
+// Validate checks the selected display mode before any outputs are created.
+func (mode GeoJSONMode) Validate() error {
+	_, err := mode.segmentLength()
+	return err
+}
+
+// ExportGeoJSON exports adaptive WGS84 display layers from WriteGeoPackage.
+// GDAL 3.8 or newer is required for RFC 7946 antimeridian cutting.
 func ExportGeoJSON(gpkg, dir string) error {
+	return ExportGeoJSONWithMode(gpkg, dir, GeoJSONAdaptive)
+}
+
+// ExportGeoJSONWithMode selects adaptive densification or a fixed maximum
+// segment length. Authoritative areas remain in the report and GeoPackage.
+func ExportGeoJSONWithMode(gpkg, dir string, mode GeoJSONMode) error {
+	step, err := mode.segmentLength()
+	if err != nil {
+		return err
+	}
 	registerDrivers.Do(godal.RegisterAll)
 	if _, e := os.Lstat(dir); !os.IsNotExist(e) {
 		return fmt.Errorf("GeoJSON output directory already exists or is inaccessible")
@@ -117,13 +158,35 @@ func ExportGeoJSON(gpkg, dir string) error {
 	}
 	defer ds.Close()
 	for _, layer := range []string{"occurrences", "aoo", "eoo"} {
-		d, e := ds.VectorTranslate(filepath.Join(dir, layer+".geojson"), []string{"-f", "GeoJSON", layer, "-t_srs", "EPSG:4326", "-segmentize", "250", "-lco", "RFC7946=YES", "-lco", "COORDINATE_PRECISION=9"})
-		if e != nil {
-			return fmt.Errorf("export %s: %w", layer, e)
-		}
-		if e = d.Close(); e != nil {
-			return e
+		if err := exportDisplayLayer(ds, dir, layer, step); err != nil {
+			return fmt.Errorf("export %s: %w", layer, err)
 		}
 	}
 	return nil
+}
+
+func exportDisplayLayer(ds *godal.Dataset, dir, layer, step string) error {
+	args := []string{"-f", "GeoJSON", layer, "-t_srs", "EPSG:4326", "-lco", "RFC7946=YES", "-lco", "COORDINATE_PRECISION=9"}
+	if step != "" {
+		args = append(args, "-segmentize", step)
+	} else if layer != "occurrences" {
+		src := ds.LayerByName(layer)
+		if src == nil {
+			return fmt.Errorf("missing layer")
+		}
+		mem, err := godal.CreateVector(godal.Memory, "")
+		if err != nil {
+			return err
+		}
+		defer mem.Close()
+		if err := adaptiveLayer(mem, *src); err != nil {
+			return err
+		}
+		ds = mem
+	}
+	out, err := ds.VectorTranslate(filepath.Join(dir, layer+".geojson"), args)
+	if err != nil {
+		return err
+	}
+	return out.Close()
 }
