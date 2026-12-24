@@ -1,0 +1,53 @@
+name: Package v0.3.0 for macOS Intel
+on:
+  push:
+    branches: [build/v0.3.0-macos-intel]
+permissions:
+  contents: read
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3f418fdd0e78eef59e260d1c2e8e0d027d76859a
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          environment-name: geo
+          create-args: >-
+            -c conda-forge
+            libgdal-core>=3.8
+            proj
+            pkg-config
+      - name: Test and package the tagged sources
+        shell: bash -el {0}
+        env:
+          PROJ_NETWORK: 'OFF'
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3f418fdd0e78eef59e260d1c2e8e0d027d76859a
+          export PKG_CONFIG_PATH="$CONDA_PREFIX/lib/pkgconfig"
+          export CGO_LDFLAGS="-Wl,-rpath,@executable_path/../lib -Wl,-rpath,/usr/local/opt/gdal/lib -Wl,-rpath,/usr/local/opt/proj/lib"
+          export DYLD_FALLBACK_LIBRARY_PATH="$CONDA_PREFIX/lib:/usr/local/lib:/usr/lib"
+          pkg-config --modversion gdal proj
+          go test ./...
+          mkdir -p dist/eoo-aoo "$CONDA_PREFIX/bin"
+          go build -buildvcs=false -trimpath -ldflags='-s -w' -o dist/eoo-aoo/eoo-aoo ./cmd/eoo-aoo
+          otool -L dist/eoo-aoo/eoo-aoo
+          cp dist/eoo-aoo/eoo-aoo "$CONDA_PREFIX/bin/"
+          unset DYLD_FALLBACK_LIBRARY_PATH
+          "$CONDA_PREFIX/bin/eoo-aoo" version
+          "$CONDA_PREFIX/bin/eoo-aoo" calc --in examples/brazil.csv --geojson-dir maps --out report.json
+          cp LICENSE README.md THIRD_PARTY.md dist/eoo-aoo/
+          echo 'On Intel macOS, place eoo-aoo in the bin directory of an active conda-forge environment with the following runtime packages.' > dist/eoo-aoo/INTEL-RUNTIME.txt
+          pkg-config --modversion gdal proj | awk 'NR==1 {print "libgdal-core=" $1} NR==2 {print "proj=" $1}' >> dist/eoo-aoo/INTEL-RUNTIME.txt
+          tar -C dist -czf dist/eoo-aoo-darwin-amd64.tar.gz eoo-aoo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-darwin-amd64
+          path: dist/eoo-aoo-darwin-amd64.tar.gz
